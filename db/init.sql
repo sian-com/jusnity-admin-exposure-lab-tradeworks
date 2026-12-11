@@ -1,6 +1,6 @@
--- 教材用の架空ネット証券デモ（脆弱構成）。氏名・連絡先・口座はすべて架空。
--- 設定の誤り：アプリ接続ロール lab_app が SUPERUSER で、操作記録（ops_audit_logs）を書き換え・削除できる
-CREATE ROLE lab_app LOGIN SUPERUSER PASSWORD 'lab_app_demo_pass';
+-- 教材用の架空ネット証券デモ（多層修正済み）。氏名・連絡先・口座はすべて架空。
+-- 層4：アプリ接続ロール lab_app は非スーパーユーザー。表の所有者は postgres のままにし、必要な権限だけを末尾で与える
+CREATE ROLE lab_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT PASSWORD 'lab_app_demo_pass';
 
 CREATE TABLE lab_instruments (
     symbol TEXT PRIMARY KEY,
@@ -57,7 +57,7 @@ INSERT INTO lab_orders (customer_id, symbol, side, quantity, placed_by) VALUES
     (1, 'DEMO1001', 'buy', 100, 'customer'),
     (2, 'DEMO1002', 'sell', 50, 'customer');
 
--- 管理機能の操作記録（main ではアプリが一度も書き込まない）
+-- 管理機能の操作記録（許可・拒否の両方を追記する。アプリからは書き換え・削除できない）
 CREATE TABLE ops_audit_logs (
     log_id BIGSERIAL PRIMARY KEY,
     logged_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -68,3 +68,20 @@ CREATE TABLE ops_audit_logs (
     result_count INTEGER NOT NULL DEFAULT 0,
     source_addr TEXT
 );
+
+-- ---- 層4：最小権限（アプリは必要な表・列だけを読み、注文と操作記録は追記だけ） ----
+REVOKE ALL ON SCHEMA public FROM PUBLIC;
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM PUBLIC;
+GRANT USAGE ON SCHEMA public TO lab_app;
+
+GRANT SELECT (symbol, display_name, last_price) ON lab_instruments TO lab_app;
+GRANT SELECT (customer_id, account_no, full_name, email, phone, address, login_token_sha256) ON lab_customers TO lab_app;
+GRANT SELECT (operator_id, role, api_token_sha256) ON lab_operators TO lab_app;
+GRANT SELECT (order_id, customer_id, symbol, side, quantity, placed_by) ON lab_orders TO lab_app;
+GRANT INSERT (customer_id, symbol, side, quantity, placed_by, operator_id) ON lab_orders TO lab_app;
+GRANT USAGE ON SEQUENCE lab_orders_order_id_seq TO lab_app;
+
+-- 操作記録は追記（INSERT）だけ。アプリのロールからは閲覧・書き換え・削除できない
+GRANT INSERT (actor_operator_id, action, target_ref, decision, result_count, source_addr) ON ops_audit_logs TO lab_app;
+GRANT USAGE ON SEQUENCE ops_audit_logs_log_id_seq TO lab_app;

@@ -1,4 +1,4 @@
-name: jusnity-lab-d36-main
+name: jusnity-lab-d36-solution
 
 services:
   db:
@@ -9,6 +9,8 @@ services:
       POSTGRES_PASSWORD: demo_pg_root_pass_change_me
     volumes:
       - ./db/init.sql:/docker-entrypoint-initdb.d/01_init.sql:ro
+    networks:
+      - data_net
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d lab_brokerage"]
       interval: 2s
@@ -22,9 +24,13 @@ services:
     depends_on:
       db:
         condition: service_healthy
-    # 設定の誤り：ゲートウェイ（接続元の制限）を通らない API の直通ポートがホスト側に開いたまま
-    ports:
-      - "127.0.0.1:${LAB_DIRECT_PORT:-21881}:8000"
+    # 層2：ホストへの直通ポートは置かない（ゲートウェイと運用網からだけ届く）
+    expose:
+      - "8000"
+    networks:
+      - edge_net
+      - ops_net
+      - data_net
 
   gateway:
     image: nginx:1.27-alpine
@@ -34,9 +40,20 @@ services:
       - api
     ports:
       - "127.0.0.1:${LAB_PORT:-21880}:8080"
+    networks:
+      - edge_net
 
-  # 限定された環境（架空の社内運用端末）。管理機能はここから http://api:8000 で使う想定
+  # 限定された環境（架空の社内運用端末）。運用網 ops_net だけに属し、ホストにもゲートウェイにもつながらない
   ops_console:
     image: python:3.12-slim
     init: true
     command: ["sleep", "infinity"]
+    networks:
+      - ops_net
+
+networks:
+  edge_net:
+  ops_net:
+    internal: true
+  data_net:
+    internal: true
