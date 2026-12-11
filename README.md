@@ -132,6 +132,10 @@ docker compose up -d --build
 docker compose down -v
 ```
 
+## 作成について
+
+- 本リポジトリは AI エージェントの支援を受けて作成しており、各コミットには共同作成者表記（`Co-Authored-By`）を含めています。内容の確認と公開の判断は株式会社志庵（Jusnity）が行っています。
+
 ## 関連リンク（Jusnity）
 
 - 解説記事：[管理機能の外部露出とは｜トレードワークスの事例とDocker公開ラボ（Jusnity）](https://jusnity.shian.space/blog/admin-exposure-lab-tradeworks/)
