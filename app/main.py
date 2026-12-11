@@ -76,7 +76,11 @@ def record_ops_event(
     decision: str,
     result_count: int,
 ) -> None:
-    """管理機能の呼び出しを追記する（氏名・連絡先・トークンは書かない）。拒否は通知行も出す。"""
+    """管理機能の呼び出しを追記して確定する（氏名・連絡先・トークンは書かない）。拒否は通知行も出す。
+
+    同じ接続で未確定の変更（注文など）があれば、記録と同じトランザクションでまとめて確定する。
+    記録の追記に失敗したときは変更ごと取り消され、記録の無い注文は残らない。
+    """
     source_addr = request.client.host if request.client else "unknown"
     conn.execute(
         """
@@ -183,7 +187,7 @@ def ops_proxy_order(
             """,
             (cust["customer_id"], body.symbol, body.side, body.quantity, op["operator_id"]),
         ).fetchone()
-        conn.commit()
+        # 注文と操作記録を1つのトランザクションで確定する（ここでは commit しない）
         record_ops_event(conn, request, op["operator_id"], action, target_ref, "allowed", 1)
     response.headers.update(NO_STORE)
     return {

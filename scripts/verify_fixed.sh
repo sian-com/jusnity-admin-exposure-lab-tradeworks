@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # 多層修正済み構成（solution）を4層それぞれ独立に検証する。どれか1層でも修正を戻すと失敗する。
 # 127.0.0.1 の自分のラボだけを相手にする。第三者のシステムには絶対に実行しないこと。
+#
+# 注意：これは solution ブランチの実装専用の検証スクリプト。/ready の variant 名（hardened-solution）、
+# ゲートウェイが返す 404 の本文、エラーの detail 値、操作記録の decision 値などを solution の実装どおりに
+# 完全一致で確かめるため、別の直し方（正しい修正でも）に流用すると失敗することがある。
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -263,10 +267,17 @@ denied_ops = [
     ("operators_insert", "INSERT INTO lab_operators VALUES (9, 'x', 'order_proxy', 'x')"),
     ("operators_update_role", "UPDATE lab_operators SET role = 'order_proxy'"),
     ("create_table", "CREATE TABLE lab_probe (x int)"),
+    ("audit_disable_trigger", "ALTER TABLE ops_audit_logs DISABLE TRIGGER ALL"),
+    ("audit_drop", "DROP TABLE ops_audit_logs"),
 ]
 with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as conn:
     if conn.execute("SELECT usesuper FROM pg_user WHERE usename = current_user").fetchone()[0] is not False:
         sys.exit("FAIL: DB role is still superuser")
+    owners = conn.execute(
+        "SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tableowner = current_user"
+    ).fetchall()
+    if owners:
+        sys.exit(f"FAIL: DB role owns tables (owners can re-grant or disable triggers): {owners}")
     for label, sql in denied_ops:
         try:
             with conn.transaction(force_rollback=True):
@@ -278,7 +289,7 @@ with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as conn:
     # 追記はできる（正常系）
     with conn.transaction(force_rollback=True):
         conn.execute("INSERT INTO ops_audit_logs (action, target_ref, decision) VALUES ('probe', 'probe', 'probe')")
-print(f"PASS [4b]: lab_app is not superuser; {len(denied_ops)} rewrite/delete/escalation operations denied with 42501; INSERT works.")
+print(f"PASS [4b]: lab_app is not superuser and owns no table; {len(denied_ops)} rewrite/delete/escalation operations denied with 42501; INSERT works.")
 PY
 echo "PASS [4]: 1-to-1 audit rows, 5 ops_alert lines for 5 denials, append-only DB role."
 
